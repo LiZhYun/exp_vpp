@@ -1,3 +1,44 @@
+# Video Prediction Policy (VPP) for XBot Robot Implementation
+# 
+# This file implements a video prediction policy specifically designed for the XBot dual-arm robot.
+# VPP leverages pre-trained Stable Video Diffusion (SVD) models to extract predictive features
+# and trains a diffusion-based action policy for robot manipulation tasks.
+#
+# === KEY CONCEPTS ===
+#
+# 1. TWO-STAGE TRAINING APPROACH:
+#    Stage 1: Train/fine-tune SVD model on robot videos (step1_train_svd.py)
+#    Stage 2: Train action prediction diffusion model using SVD features (this file)
+#
+# 2. VIDEO PREDICTION FOR ROBOTICS:
+#    - Uses SVD's internal representations that encode "what happens next" in videos
+#    - These predictive features are rich with temporal dynamics and scene understanding
+#    - More powerful than static visual features for action prediction
+#
+# 3. XBOT-SPECIFIC FEATURES:
+#    - Dual-arm robot with 38 DOF total (19 per arm)
+#    - Component-wise loss weighting (xyz, rotation, hand joints)
+#    - Multi-camera support (static + 2 gripper cameras)
+#    - Text-conditioned manipulation via CLIP embeddings
+#
+# 4. EDM DIFFUSION FORMULATION:
+#    - Uses Elucidated Diffusion Models (EDM) for stable training
+#    - Predicts denoised actions directly (not noise)
+#    - Better convergence than standard DDPM formulation
+#
+# 5. INFERENCE PIPELINE:
+#    - Multi-camera RGB + language instruction → SVD features → Video Former → Diffusion denoising → Robot actions
+#    - Generates action sequences (not single actions) for smooth execution
+#
+# === USAGE ===
+# This class is instantiated via Hydra configuration in training scripts.
+# See policy_conf/VPP_xbot_train.yaml for parameter configuration.
+#
+# === REFERENCES ===
+# - Stable Video Diffusion: https://arxiv.org/abs/2311.15127
+# - EDM: https://arxiv.org/abs/2206.00364
+# - VPP approach builds on video prediction for robotic control
+
 import logging
 from typing import Dict, Optional, Tuple
 from functools import partial
@@ -20,81 +61,129 @@ from transformers import AutoTokenizer, CLIPTextModelWithProjection
 logger = logging.getLogger(__name__)
 
 def load_primary_models(pretrained_model_path, eval=False):
+    """
+    Load the pre-trained Stable Video Diffusion (SVD) model pipeline.
+    
+    Args:
+        pretrained_model_path (str): Path to the pre-trained SVD checkpoint
+        eval (bool): If True, loads model in float16 for inference; if False, loads in float32 for training
+    
+    Returns:
+        StableVideoDiffusionPipeline: The loaded SVD pipeline with UNet, VAE, and scheduler
+    """
     print('load primary models from:', pretrained_model_path)
     if eval:
+        # Use float16 for inference to save memory
         pipeline = StableVideoDiffusionPipeline.from_pretrained(pretrained_model_path, torch_dtype=torch.float16)
     else:
+        # Use float32 for training to maintain precision
         pipeline = StableVideoDiffusionPipeline.from_pretrained(pretrained_model_path)
     return pipeline
 
 
 class VPP_Policy(nn.Module):#pl.LightningModule):
     """
-    The lightning module used for training.
+    Video Prediction Policy (VPP) for XBot Robot Manipulation
+    
+    This class implements a two-stage video prediction policy:
+    1. Stage 1: Uses pre-trained Stable Video Diffusion (SVD) to extract predictive visual features
+    2. Stage 2: Trains a diffusion transformer to predict robot actions from these features
+    
+    Key Features:
+    - Multi-camera support (static + gripper cameras)
+    - Text-conditioned goal specification via CLIP embeddings
+    - Dual-arm robot support (38 DOF for XBot)
+    - Component-wise loss weighting (xyz, rotation, hand joints)
+    - EDM (Elucidated Diffusion Models) formulation for stable training
     """
 
     def __init__(
             self,
+            # Optimizer and scheduler configuration
             optimizer: DictConfig,
             lr_scheduler: DictConfig,
-            latent_dim: int = 512,
-            multistep: int = 10,
-            sampler_type: str = 'ddim',
-            num_sampling_steps: int = 10,
-            sigma_data: float = 0.5,
-            sigma_min: float = 0.001,
-            sigma_max: float = 80,
-            noise_scheduler: str = 'exponential',
-            sigma_sample_density_type: str = 'loglogistic',
-            use_lr_scheduler: bool = True,
-            act_window_size: int = 10,
-            use_text_not_embedding: bool = False,
-            seed: int = 42,
-            pretrained_model_path: str = '/cephfs/shared/gyj/ckpt/svd_pre/checkpoint-100000',
-            text_encoder_path: str = '/cephfs/shared/llm/clip-vit-base-patch32',
-            Former_depth: int = 3,
-            Former_heads: int = 8,
-            Former_dim_head: int = 64,
-            Former_num_time_embeds: int = 1,
-            num_latents: int = 3,
-            use_3d_Former: bool = False,
-            timestep: int = 20,
-            extract_layer_idx: int = 1,
-            use_all_layer: bool = False,
-            obs_seq_len: int = 1,
-            action_dim: int = 18,
-            action_seq_len: int = 10,
-            proprio_dim: int = 19,
-            device: str = 'cuda',
+            
+            # Model architecture parameters
+            latent_dim: int = 512,                    # Dimension of the latent feature space
+            multistep: int = 10,                      # Number of multistep predictions
+            
+            # Diffusion sampling parameters
+            sampler_type: str = 'ddim',               # Type of diffusion sampler ('ddim', 'heun', etc.)
+            num_sampling_steps: int = 10,             # Number of denoising steps during inference
+            sigma_data: float = 0.5,                  # Data scaling parameter for EDM formulation
+            sigma_min: float = 0.001,                 # Minimum noise level
+            sigma_max: float = 80,                    # Maximum noise level
+            noise_scheduler: str = 'exponential',     # Noise schedule type
+            sigma_sample_density_type: str = 'loglogistic',  # Noise sampling distribution
+            
+            # Training configuration
+            use_lr_scheduler: bool = True,            # Whether to use learning rate scheduling
+            act_window_size: int = 10,                # Action sequence length to predict
+            use_text_not_embedding: bool = False,     # Use raw text vs pre-computed embeddings
+            seed: int = 42,                           # Random seed for reproducibility
+            
+            # Pre-trained model paths
+            pretrained_model_path: str = '/cephfs/shared/gyj/ckpt/svd_pre/checkpoint-100000',  # SVD checkpoint
+            text_encoder_path: str = '/cephfs/shared/llm/clip-vit-base-patch32',              # CLIP text encoder
+            
+            # Video Former (attention mechanism) parameters
+            Former_depth: int = 3,                    # Number of transformer layers
+            Former_heads: int = 8,                    # Number of attention heads
+            Former_dim_head: int = 64,                # Dimension per attention head
+            Former_num_time_embeds: int = 1,          # Number of temporal embeddings
+            num_latents: int = 3,                     # Number of latent tokens for cross-attention
+            use_3d_Former: bool = False,              # Use 3D vs 2D Video Former
+            
+            # Feature extraction parameters
+            timestep: int = 20,                       # Timestep to extract features from SVD UNet
+            extract_layer_idx: int = 1,               # Which UNet layer to extract features from (0,1,2)
+            use_all_layer: bool = False,              # Whether to use features from all layers
+            
+            # Robot-specific parameters
+            obs_seq_len: int = 1,                     # Length of observation sequence
+            action_dim: int = 18,                     # Robot action dimensionality (38 for XBot dual-arm)
+            action_seq_len: int = 10,                 # Length of action sequence to predict
+            proprio_dim: int = 19,                    # Proprioceptive state dimensionality
+            device: str = 'cuda',                     # Device to run on
     ):
         super(VPP_Policy, self).__init__()
+        
+        # Store core configuration
         self.device = device
         self.dtype = torch.float32
         self.latent_dim = latent_dim
         self.use_all_layer = use_all_layer
 
+        # Action prediction configuration
         self.act_window_size = act_window_size
         self.action_dim = action_dim
 
+        # Feature extraction configuration
         self.timestep = timestep
         self.extract_layer_idx = extract_layer_idx
         self.use_3d_Former = use_3d_Former
 
+        # Define condition dimensions based on which UNet layer we extract from
+        # Layer 0: 1280, Layer 1: 1280, Layer 2: 640 feature dimensions
         condition_dim_list = [1280,1280,640]
         condition_dim = condition_dim_list[extract_layer_idx]
 
+        # Initialize Video Former for processing extracted visual features
+        # This is the key component that processes SVD features for action prediction
         if use_3d_Former:
+            # 3D Former processes spatial-temporal features with temporal attention
             self.Video_Former = Video_Former_3D(
-                dim=latent_dim,
-                depth=Former_depth,
-                dim_head=Former_dim_head,
-                heads=Former_heads,
-                num_time_embeds=Former_num_time_embeds,
-                num_latents=num_latents,
-                condition_dim=condition_dim,
-                use_temporal=True,
+                dim=latent_dim,                       # Output feature dimension
+                depth=Former_depth,                   # Number of transformer layers
+                dim_head=Former_dim_head,             # Attention head dimension
+                heads=Former_heads,                   # Number of attention heads
+                num_time_embeds=Former_num_time_embeds,  # Temporal embedding count
+                num_latents=num_latents,              # Number of cross-attention tokens
+                condition_dim=condition_dim,          # Input feature dimension from SVD
+                use_temporal=True,                    # Enable temporal modeling
              )
         else:
+            # 2D Former processes features frame-by-frame without temporal modeling
             self.Video_Former = Video_Former_2D(
                     dim=latent_dim,
                     depth=Former_depth,
@@ -110,28 +199,27 @@ class VPP_Policy(nn.Module):#pl.LightningModule):
 
         self.seed = seed
         self.use_lr_scheduler = use_lr_scheduler
-        # goal encoders
-        # self.language_goal = LangClip(model_name='ViT-B/32').to(self.device)
 
-
+        # Load the pre-trained Stable Video Diffusion pipeline
+        # This provides the foundational video understanding capabilities
         pipeline = load_primary_models(
             pretrained_model_path , eval = True)
 
-        #text_encoder = CLIPTextModelWithProjection.from_pretrained("/cephfs/shared/llm/clip-vit-base-patch32")
-        #tokenizer = AutoTokenizer.from_pretrained("/cephfs/shared/llm/clip-vit-base-patch32", use_fast=False)
+        # Load CLIP text encoder for processing language goals
+        # XBot uses text instructions like "pick up the red block"
         text_encoder = CLIPTextModelWithProjection.from_pretrained(text_encoder_path)
         tokenizer = AutoTokenizer.from_pretrained(text_encoder_path, use_fast=False)
 
         self.tokenizer = tokenizer
         self.text_encoder = text_encoder
-
         text_encoder = text_encoder.to(self.device).eval()
 
+        # Freeze all pre-trained components to preserve learned representations
+        # We only train the action prediction head, not the vision backbone
         for param in pipeline.image_encoder.parameters():
             param.requires_grad = False
         for param in text_encoder.parameters():
             param.requires_grad = False
-
         for param in pipeline.vae.parameters():
             param.requires_grad = False
         for param in pipeline.unet.parameters():
@@ -140,43 +228,49 @@ class VPP_Policy(nn.Module):#pl.LightningModule):
         pipeline = pipeline.to(self.device)
         pipeline.unet.eval()
 
+        # Create the feature extractor that wraps SVD for robotics
+        # This extracts predictive features from SVD's UNet during forward passes
         self.TVP_encoder = Diffusion_feature_extractor(pipeline=pipeline,
                                                         tokenizer=tokenizer,
                                                         text_encoder=text_encoder, )
         self.TVP_encoder = self.TVP_encoder.to(self.device)
-        # policy network
-        self.model = GCDenoiser(action_dim = action_dim,
-                                obs_dim=latent_dim,
-                                proprio_dim=proprio_dim,
-                                goal_dim=512,
-                                num_tokens=num_latents,
-                                goal_window_size = 1,
-                                obs_seq_len = obs_seq_len,
-                                act_seq_len = action_seq_len,
+        
+        # Initialize the action prediction model using EDM (Elucidated Diffusion Models)
+        # This is the core policy network that predicts robot actions
+        self.model = GCDenoiser(action_dim = action_dim,           # XBot has 38 DOF (2 arms × 19 DOF each)
+                                obs_dim=latent_dim,                # Processed visual feature dimension
+                                proprio_dim=proprio_dim,           # Robot proprioceptive state dimension
+                                goal_dim=512,                      # CLIP text embedding dimension
+                                num_tokens=num_latents,            # Number of visual tokens
+                                goal_window_size = 1,              # Goal conditioning window
+                                obs_seq_len = obs_seq_len,         # Observation sequence length
+                                act_seq_len = action_seq_len,      # Action sequence length to predict
                                 device=self.device,
-                                sigma_data=0.5).to(self.device)
+                                sigma_data=0.5).to(self.device)   # EDM data scaling parameter
 
+        # Store optimizer and scheduler configurations
         self.optimizer_config = optimizer
         self.lr_scheduler = lr_scheduler
-        # self.save_hyperparameters()
-        # diffusion stuff
-        self.sampler_type = sampler_type
-        self.num_sampling_steps = num_sampling_steps
-        self.noise_scheduler = noise_scheduler
-        self.sigma_data = sigma_data
-        self.sigma_min = sigma_min
-        self.sigma_max = sigma_max
-        self.sigma_sample_density_type = sigma_sample_density_type
-        # for inference
+        
+        # Diffusion model parameters for training and inference
+        self.sampler_type = sampler_type                           # DDIM, Heun, LMS, etc.
+        self.num_sampling_steps = num_sampling_steps               # Denoising steps
+        self.noise_scheduler = noise_scheduler                     # Exponential, linear, etc.
+        self.sigma_data = sigma_data                               # EDM data scaling
+        self.sigma_min = sigma_min                                 # Minimum noise level
+        self.sigma_max = sigma_max                                 # Maximum noise level
+        self.sigma_sample_density_type = sigma_sample_density_type # Noise sampling distribution
+        
+        # Runtime state for multi-step rollouts
         self.rollout_step_counter = 0
         self.multistep = multistep
         self.latent_goal = None
         self.plan = None
         self.use_text_not_embedding = use_text_not_embedding
-        # print_model_parameters(self.perceptual_encoder.perceiver_resampler)
-        # for clip loss ground truth plot
         self.ema_callback_idx = None
 
+        # Freeze embedding layers that we don't want to update during training
+        # These preserve the pre-trained representations
         for param in self.model.inner_model.proprio_emb.parameters():
             param.requires_grad = False
         for param in self.model.inner_model.goal_emb.parameters():
@@ -184,17 +278,19 @@ class VPP_Policy(nn.Module):#pl.LightningModule):
         self.model.inner_model.pos_emb.requires_grad = False
 
     def process_device(self):
+        """
+        Move model components to the appropriate device.
+        Called when device assignment needs to be updated.
+        """
         self.TVP_encoder.pipeline = self.TVP_encoder.pipeline.to(self.device)
         self.TVP_encoder.text_encoder = self.TVP_encoder.text_encoder.to(self.device)
 
     def configure_optimizers(self):
         """
         Initialize optimizers and learning rate schedulers based on model configuration.
+        Uses different weight decay for transformer vs other components.
         """
-        # Configuration for models using transformer weight decay
-        '''optim_groups = self.action_decoder.model.inner_model.get_optim_groups(
-            weight_decay=self.optimizer_config.transformer_weight_decay
-        )'''
+        # Set up optimizer groups with different weight decay for transformers
         optim_groups = [
             {"params": self.model.inner_model.parameters(),
              "weight_decay": self.optimizer_config.transformer_weight_decay},
@@ -307,6 +403,23 @@ class VPP_Policy(nn.Module):#pl.LightningModule):
         return output
 
     def training_step_xbot(self, dataset_batch: Dict[str, Dict],):
+        """
+        XBot-specific training step with component-wise loss weighting.
+        
+        XBot is a dual-arm robot with 38 DOF total:
+        - Left arm: 19 DOF (xyz:0-2, rot:3-6, hand:7-18)  
+        - Right arm: 19 DOF (xyz:19-21, rot:22-25, hand:26-37)
+        
+        This method computes weighted losses for each component to balance learning
+        across different action modalities (translation, rotation, hand joints).
+        
+        Args:
+            dataset_batch: Batch containing observations, actions, and language goals
+            
+        Returns:
+            tuple: (total_loss, xyz_loss, rotation_loss, hand_loss)
+        """
+        # Initialize loss components
         total_loss, action_loss, loss_xyz, loss_rot, loss_hand = (
             torch.tensor(0.0).to(self.device),
             torch.tensor(0.0).to(self.device),
@@ -314,26 +427,42 @@ class VPP_Policy(nn.Module):#pl.LightningModule):
             torch.tensor(0.0).to(self.device),
             torch.tensor(0.0).to(self.device),
         )
+        
+        # Extract predictive features from video and encode language goal
         predictive_feature, latent_goal= self.extract_predictive_feature(dataset_batch)
 
+        # Compute diffusion loss using EDM formulation
+        # Returns both target (ground truth + noise) and model output (denoised prediction)
         target, model_output = self.diffusion_loss(
             predictive_feature,
             latent_goal,
             dataset_batch["actions"],
         )
+        
+        # Component-wise loss computation for XBot dual-arm robot
         loss_dict = {}
+        
+        # XYZ translation loss for both arms (6 DOF total)
+        # Left arm xyz: 0-2, Right arm xyz: 19-21, weighted by 3/38 each
         loss_dict['loss_xyz'] = (model_output[:,:,:3] - target[:,:,:3]).pow(2).mean()*3/38+(model_output[:,:,19:22] - target[:,:,19:22]).pow(2).mean()*3/38
+        
+        # Rotation loss for both arms (8 DOF total) 
+        # Left arm rot: 3-6, Right arm rot: 22-25, weighted by 4/38 each
         loss_dict['loss_rot'] = (model_output[:,:,3:7] - target[:,:,3:7]).pow(2).mean()*4/38+(model_output[:,:,22:26] - target[:,:,22:26]).pow(2).mean()*4/38
+        
+        # Hand joint loss for both arms (24 DOF total)
+        # Left arm hand: 7-18, Right arm hand: 26-37, weighted by 12/38 each  
         loss_dict['loss_hand'] = (model_output[:,:,7:19] - target[:,:,7:19]).pow(2).mean()*12/38+(model_output[:,:,26:38] - target[:,:,26:38]).pow(2).mean()*12/38
 
+        # Combine all loss components with equal weighting
         act_loss = loss_dict['loss_xyz']+loss_dict['loss_rot']+loss_dict['loss_hand']
         loss_dict['loss'] = act_loss
 
+        # Accumulate losses for logging
         action_loss += act_loss
         loss_xyz += loss_dict['loss_xyz']
         loss_rot += loss_dict['loss_rot']
         loss_hand += loss_dict['loss_hand']
-
         total_loss += act_loss
 
         return total_loss, loss_xyz, loss_rot, loss_hand
@@ -501,63 +630,94 @@ class VPP_Policy(nn.Module):#pl.LightningModule):
 
     def extract_predictive_feature(self, dataset_batch):
         """
-        Compute the required embeddings for the visual ones and the latent goal.
+        Extract predictive visual features and language goal embeddings.
+        
+        This is the core method that implements the VPP approach:
+        1. Extract multi-camera RGB observations (static + gripper views)
+        2. Encode language instructions using CLIP text encoder
+        3. Pass images and text through pre-trained SVD model to extract predictive features
+        4. Process features through Video Former for action prediction
+        
+        Args:
+            dataset_batch: Dictionary containing RGB observations and language instructions
+            
+        Returns:
+            tuple: (predictive_feature_dict, latent_goal_embedding)
         """
-        # 1. extract the revelant visual observations
+        # 1. Extract multi-camera visual observations
+        # Static camera provides third-person view of the scene
         rgb_static = dataset_batch["rgb_obs"]['rgb_static'].to(self.device)
+        # Gripper camera provides first-person view from robot's perspective  
         rgb_gripper = dataset_batch["rgb_obs"]['rgb_gripper'].to(self.device)
+        # Optional second gripper camera for dual-arm robots like XBot
         if 'rgb_gripper2' in dataset_batch["rgb_obs"]:
             rgb_gripper2 = dataset_batch["rgb_obs"]['rgb_gripper2'].to(self.device)
-        # 3. we compute the language goal if the language modality is in the scope
+            
+        # 2. Process language instructions for goal conditioning
         modality = "lang"
 
         assert self.use_text_not_embedding == True
         if self.use_text_not_embedding:
+            # Tokenize and encode text instructions using CLIP
+            # Example: "pick up the red block and place it in the blue bowl"
             inputs = self.tokenizer(text=dataset_batch["lang_text"], padding='max_length', return_tensors="pt",truncation=True).to(self.text_encoder.device)
             outputs = self.text_encoder(**inputs)
-            latent_goal = outputs.text_embeds
+            latent_goal = outputs.text_embeds  # Shape: [batch, 512] CLIP embeddings
 
         language = dataset_batch["lang_text"]
-
         batch = rgb_static.shape[0]
 
+        # 3. Extract predictive features using the Video Prediction approach
         if 'rgb_gripper2' not in dataset_batch["rgb_obs"]:
+            # Standard dual-camera setup (static + gripper)
             with torch.no_grad():
-                input_rgb = torch.cat([rgb_static, rgb_gripper], dim=0)
+                # Concatenate cameras for batch processing through SVD
+                input_rgb = torch.cat([rgb_static, rgb_gripper], dim=0)  # [2*batch, frames, C, H, W]
+                # Duplicate language instructions for each camera view
                 language = language + language
-                # print("input_rgb_shape:", input_rgb.shape)
-                # print("language_shape:", len(language))
+                
+                # Extract features from SVD UNet at specified timestep and layer
+                # This is where the "video prediction" magic happens - we get features
+                # that encode what the model thinks will happen next in the video
                 perceptual_features = self.TVP_encoder(input_rgb, language, self.timestep,
                                                             self.extract_layer_idx)
-                # perceptual_features = self.TVP_encoder(input_rgb, language, self.timestep,
-                #                                                self.extract_layer_idx, all_layer=self.use_all_layer,
-                #                                                step_time=1)
 
-            perceptual_features = einops.rearrange(perceptual_features, 'b f c h w-> b f c (h w)')
-            perceptual_features = einops.rearrange(perceptual_features, 'b f c l-> b f l c')
+            # Reshape features from spatial (H,W) to sequence format
+            perceptual_features = einops.rearrange(perceptual_features, 'b f c h w-> b f c (h w)')  # Flatten spatial dims
+            perceptual_features = einops.rearrange(perceptual_features, 'b f c l-> b f l c')        # [batch, frames, tokens, channels]
 
+            # Split features back to individual cameras and concatenate along token dimension
             perceptual_features, gripper_feature = torch.split(perceptual_features, [batch, batch], dim=0)
-            perceptual_features = torch.cat([perceptual_features, gripper_feature], dim=2)
+            perceptual_features = torch.cat([perceptual_features, gripper_feature], dim=2)  # Concat tokens from both cameras
         
         else:
+            # Triple-camera setup for dual-arm robots (static + 2 grippers)
             with torch.no_grad():
-                input_rgb = torch.cat([rgb_static, rgb_gripper, rgb_gripper2], dim=0)
+                input_rgb = torch.cat([rgb_static, rgb_gripper, rgb_gripper2], dim=0)  # [3*batch, frames, C, H, W]
+                # Triplicate language instructions for three camera views
                 language = language + language + language
+                
+                # Extract features from all three camera views simultaneously
                 perceptual_features = self.TVP_encoder(input_rgb, language, self.timestep,
                                                             self.extract_layer_idx)
 
+            # Reshape and split features for three cameras
             perceptual_features = einops.rearrange(perceptual_features, 'b f c h w-> b f c (h w)')
             perceptual_features = einops.rearrange(perceptual_features, 'b f c l-> b f l c')
 
+            # Concatenate tokens from all three camera views
             perceptual_features, gripper_feature1, gripper_feature2 = torch.split(perceptual_features, [batch, batch, batch], dim=0)
             perceptual_features = torch.cat([perceptual_features, gripper_feature1, gripper_feature2], dim=2)
 
-
+        # 4. Process extracted features through Video Former 
+        # This transforms raw SVD features into representations suitable for action prediction
         perceptual_features = perceptual_features.to(torch.float32)
-        perceptual_features = self.Video_Former(perceptual_features)
+        perceptual_features = self.Video_Former(perceptual_features)  # [batch, frames, num_latents, latent_dim]
 
+        # Package results for action prediction model
         predictive_feature = {'state_images': perceptual_features}
         predictive_feature['modality'] = modality
+        # Add proprioceptive state if available (joint positions, etc.)
         if 'state_obs' in dataset_batch.keys():
             predictive_feature['state_obs'] = dataset_batch['state_obs'].to(self.device)
 
@@ -589,12 +749,36 @@ class VPP_Policy(nn.Module):#pl.LightningModule):
             actions: torch.Tensor,
     ) -> torch.Tensor:
         """
-        Computes the score matching loss given the perceptual embedding, latent goal, and desired actions.
+        Compute EDM (Elucidated Diffusion Models) training loss for action prediction.
+        
+        This implements the score matching objective used to train diffusion models.
+        Instead of predicting noise directly, EDM predicts the denoised data, which
+        provides better training stability and convergence properties.
+        
+        The loss is: L = ||D(x_noisy, sigma) - x_clean||^2
+        where D is the denoiser network and x_noisy = x_clean + sigma * noise
+        
+        Args:
+            perceptual_emb: Visual features from SVD [batch, frames, tokens, dim]
+            latent_goal: CLIP text embeddings [batch, 512] 
+            actions: Ground truth action sequences [batch, seq_len, action_dim]
+            
+        Returns:
+            tuple: (target_actions, predicted_actions) for loss computation
         """
         self.model.train()
+        
+        # Sample noise levels from the configured distribution (usually log-logistic)
+        # Each sample in the batch gets a different noise level for diverse training
         sigmas = self.make_sample_density()(shape=(len(actions),), device=self.device).to(self.device)
+        
+        # Generate random noise to add to the clean actions
         noise = torch.randn_like(actions).to(self.device)
+        
+        # Compute EDM loss: model tries to predict clean actions from noisy ones
+        # The model learns to denoise across the full range of noise levels
         target, model_output = self.model.loss(perceptual_emb, actions, latent_goal, noise, sigmas)
+        
         return target, model_output
 
     def denoise_actions(  # type: ignore
@@ -606,21 +790,47 @@ class VPP_Policy(nn.Module):#pl.LightningModule):
             extra_args={}
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         """
-        Denoise the next sequence of actions
+        Generate robot actions by denoising from pure noise using the trained diffusion model.
+        
+        This implements the sampling process where we start from Gaussian noise and iteratively
+        denoise it using the learned policy to generate coherent action sequences.
+        
+        Args:
+            latent_plan: Not used in this implementation (legacy parameter)
+            perceptual_emb: Visual features from SVD [batch, frames, tokens, dim]
+            latent_goal: CLIP text embeddings [batch, 512]
+            inference: If True, use full sampling steps; if False, use fewer steps for training
+            extra_args: Additional sampling parameters
+            
+        Returns:
+            torch.Tensor: Predicted action sequence [batch, act_window_size, action_dim]
         """
+        # Use different number of sampling steps for inference vs training
         if inference:
-            sampling_steps = self.num_sampling_steps
+            sampling_steps = self.num_sampling_steps  # Full quality sampling (e.g., 10 steps)
         else:
-            sampling_steps = 10
+            sampling_steps = 10  # Faster sampling during training
+            
         self.model.eval()
+        
+        # Ensure goal embedding has proper dimensions for attention mechanisms
         if len(latent_goal.shape) < len(
                 perceptual_emb['state_images'].shape if isinstance(perceptual_emb, dict) else perceptual_emb.shape):
-            latent_goal = latent_goal.unsqueeze(1)  # .expand(-1, seq_len, -1)
+            latent_goal = latent_goal.unsqueeze(1)  # Add sequence dimension if needed
+            
         input_state = perceptual_emb
+        
+        # Generate noise schedule for the sampling process
+        # This determines how much noise to remove at each step
         sigmas = self.get_noise_schedule(sampling_steps, self.noise_scheduler)
 
+        # Start from pure Gaussian noise
+        # Shape: [batch, action_sequence_length, action_dimensions]
+        # For XBot: [batch, 8, 38] (8 timesteps, 38 DOF)
         x = torch.randn((len(latent_goal), self.act_window_size, self.action_dim), device=self.device) * self.sigma_max
 
+        # Iteratively denoise to generate actions
+        # This is where the magic happens - noise becomes meaningful robot actions
         actions = self.sample_loop(sigmas, x, input_state, latent_goal, latent_plan, self.sampler_type, extra_args)
 
         return actions

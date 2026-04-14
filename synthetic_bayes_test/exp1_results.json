@@ -1,0 +1,162 @@
+[
+  {
+    "N": 2,
+    "eta": 0.0,
+    "L_T_analytical": 0.25,
+    "L_T_empirical": 0.25006596073508264,
+    "L_V_analytical": 0.0,
+    "L_V_empirical": 1.0235410609349405e-15,
+    "Gain_analytical": 0.25,
+    "Gain_empirical": 0.25006596073508164
+  },
+  {
+    "N": 2,
+    "eta": 0.1,
+    "L_T_analytical": 0.25,
+    "L_T_empirical": 0.2500221386551857,
+    "L_V_analytical": 0.08999999999999997,
+    "L_V_empirical": 0.09000072553753853,
+    "Gain_analytical": 0.16000000000000003,
+    "Gain_empirical": 0.16002141311764717
+  },
+  {
+    "N": 2,
+    "eta": 0.3,
+    "L_T_analytical": 0.25,
+    "L_T_empirical": 0.2500594355165958,
+    "L_V_analytical": 0.21000000000000002,
+    "L_V_empirical": 0.21103032752871514,
+    "Gain_analytical": 0.03999999999999998,
+    "Gain_empirical": 0.039029107987880673
+  },
+  {
+    "N": 2,
+    "eta": 0.5,
+    "L_T_analytical": 0.25,
+    "L_T_empirical": 0.2500568859279156,
+    "L_V_analytical": 0.25,
+    "L_V_empirical": 0.2500113993883133,
+    "Gain_analytical": 0.0,
+    "Gain_empirical": 4.5486539602290765e-05
+  },
+  {
+    "N": 4,
+    "eta": 0.0,
+    "L_T_analytical": 0.375,
+    "L_T_empirical": 0.37505646497011186,
+    "L_V_analytical": 0.0,
+    "L_V_empirical": 3.3678067418163595e-10,
+    "Gain_analytical": 0.375,
+    "Gain_empirical": 0.3750564646333312
+  },
+  {
+    "N": 4,
+    "eta": 0.1,
+    "L_T_analytical": 0.375,
+    "L_T_empirical": 0.37513442784547807,
+    "L_V_analytical": 0.09333333333333332,
+    "L_V_empirical": 0.09418829642236233,
+    "Gain_analytical": 0.2816666666666667,
+    "Gain_empirical": 0.28094613142311575
+  },
+  {
+    "N": 4,
+    "eta": 0.3,
+    "L_T_analytical": 0.375,
+    "L_T_empirical": 0.37501865178346633,
+    "L_V_analytical": 0.24000000000000005,
+    "L_V_empirical": 0.24124392718076706,
+    "Gain_analytical": 0.13499999999999995,
+    "Gain_empirical": 0.13377472460269926
+  },
+  {
+    "N": 4,
+    "eta": 0.5,
+    "L_T_analytical": 0.375,
+    "L_T_empirical": 0.3752478569746017,
+    "L_V_analytical": 0.33333333333333337,
+    "L_V_empirical": 0.33332197815179826,
+    "Gain_analytical": 0.04166666666666663,
+    "Gain_empirical": 0.041925878822803464
+  },
+  {
+    "N": 8,
+    "eta": 0.0,
+    "L_T_analytical": 0.4375,
+    "L_T_empirical": 0.43758449852466585,
+    "L_V_analytical": 0.0,
+    "L_V_empirical": 9.256743396690581e-06,
+    "Gain_analytical": 0.4375,
+    "Gain_empirical": 0.43757524178126916
+  },
+  {
+    "N": 8,
+    "eta": 0.1,
+    "L_T_analytical": 0.4375,
+    "L_T_empirical": 0.43774538636207583,
+    "L_V_analytical": 0.09428571428571425,
+    "L_V_empirical": 0.09298044182360173,
+    "Gain_analytical": 0.34321428571428575,
+    "Gain_empirical": 0.3447649445384741
+  },
+  {
+    "N": 8,
+    "eta": 0.3,
+    "L_T_analytical": 0.4375,
+    "L_T_empirical": 0.4376061335206032,
+    "L_V_analytical": 0.2485714285714286,
+    "L_V_empirical": 0.24814312309026718,
+    "Gain_analytical": 0.1889285714285714,
+    "Gain_empirical": 0.189463010430336
+  },
+  {
+    "N": 8,
+    "eta": 0.5,
+    "L_T_analytical": 0.4375,
+    "L_T_empirical": 0.4376012712717056,
+    "L_V_analytical": 0.35714285714285715,
+    "L_V_empirical": 0.357646119594574,
+    "Gain_analytical": 0.08035714285714285,
+    "Gain_empirical": 0.07995515167713163
+  },
+  {
+    "N": 16,
+    "eta": 0.0,
+    "L_T_analytical": 0.46875,
+    "L_T_empirical": 0.4688764661550522,
+    "L_V_analytical": 0.0,
+    "L_V_empirical": 3.410693807381904e-05,
+    "Gain_analytical": 0.46875,
+    "Gain_empirical": 0.46884235921697837
+  },
+  {
+    "N": 16,
+    "eta": 0.1,
+    "L_T_analytical": 0.46875,
+    "L_T_empirical": 0.4688831016421318,
+    "L_V_analytical": 0.09466666666666662,
+    "L_V_empirical": 0.09639815390110015,
+    "Gain_analytical": 0.3740833333333334,
+    "Gain_empirical": 0.3724849477410317
+  },
+  {
+    "N": 16,
+    "eta": 0.3,
+    "L_T_analytical": 0.46875,
+    "L_T_empirical": 0.46880113780498506,
+    "L_V_analytical": 0.252,
+    "L_V_empirical": 0.2507529079914093,
+    "Gain_analytical": 0.21675,
+    "Gain_empirical": 0.21804822981357574
+  },
+  {
+    "N": 16,
+    "eta": 0.5,
+    "L_T_analytical": 0.46875,
+    "L_T_empirical": 0.46890927851200104,
+    "L_V_analytical": 0.3666666666666667,
+    "L_V_empirical": 0.36674604564905167,
+    "Gain_analytical": 0.1020833333333333,
+    "Gain_empirical": 0.10216323286294937
+  }
+]

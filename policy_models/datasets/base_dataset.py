@@ -4,7 +4,6 @@ from typing import Dict, Tuple, Union
 
 import numpy as np
 from omegaconf import DictConfig
-import pyhash
 import torch
 from torch.utils.data import Dataset
 
@@ -16,8 +15,9 @@ from policy_models.datasets.utils.episode_utils import (
     process_rgb,
     process_state,
 )
+from pyhash_replacement import fnv1_32
 
-hasher = pyhash.fnv1_32()
+hasher = fnv1_32()
 logger = logging.getLogger(__name__)
 
 

@@ -1,0 +1,11 @@
+{
+  "round": 1,
+  "threadId": "019d72f6-4ba2-7290-b849-e5cb8fa1c3ff",
+  "status": "in_progress",
+  "difficulty": "nightmare",
+  "last_score": null,
+  "last_verdict": "redesign",
+  "pending_experiments": [],
+  "timestamp": "2026-04-09T22:00:00",
+  "note": "v4 loop — full rethink. Build custom robosuite aliasing benchmark. Record new matched human videos. Keep sparse gate + Wan."
+}

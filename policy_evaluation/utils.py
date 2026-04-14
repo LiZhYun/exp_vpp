@@ -8,13 +8,13 @@ import cv2
 import hydra
 import numpy as np
 from omegaconf import OmegaConf
-import pyhash
 import torch
 from hydra.core.global_hydra import GlobalHydra
 
 from policy_models.utils.utils import add_text, format_sftp_path
+from pyhash_replacement import fnv1_32
 
-hasher = pyhash.fnv1_32()
+hasher = fnv1_32()
 logger = logging.getLogger(__name__)
 
 

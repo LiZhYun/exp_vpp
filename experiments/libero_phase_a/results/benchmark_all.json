@@ -1,0 +1,166 @@
+{
+  "raw": {
+    "raw_mean": {
+      "accuracy_mean": 0.638,
+      "accuracy_std": 0.031874754901018446,
+      "f1_mean": 0.6220684362869447,
+      "f1_std": 0.03668316356252147,
+      "n_samples": 500,
+      "n_classes": 10,
+      "chance": 0.1,
+      "pool": "mean",
+      "d_feature": 1536
+    },
+    "raw_max": {
+      "accuracy_mean": 0.14200000000000002,
+      "accuracy_std": 0.030594117081556706,
+      "f1_mean": 0.13937552920698698,
+      "f1_std": 0.03528562652219108,
+      "n_samples": 500,
+      "n_classes": 10,
+      "chance": 0.1,
+      "pool": "max",
+      "d_feature": 1536
+    },
+    "raw_first": {
+      "accuracy_mean": 0.10599999999999998,
+      "accuracy_std": 0.027276363393971707,
+      "f1_mean": 0.10353003908143225,
+      "f1_std": 0.029074730186392787,
+      "n_samples": 500,
+      "n_classes": 10,
+      "chance": 0.1,
+      "pool": "first",
+      "d_feature": 1536
+    },
+    "raw_last": {
+      "accuracy_mean": 0.21799999999999997,
+      "accuracy_std": 0.02039607805437113,
+      "f1_mean": 0.22009579795724635,
+      "f1_std": 0.020043926649223914,
+      "n_samples": 500,
+      "n_classes": 10,
+      "chance": 0.1,
+      "pool": "last",
+      "d_feature": 1536
+    }
+  },
+  "learned": {
+    "vanilla": {
+      "task_probe": {
+        "acc_mean": 0.514,
+        "acc_std": 0.03261901286060021,
+        "f1_mean": 0.5000072262267578,
+        "f1_std": 0.037647545717388375,
+        "n_classes": 10,
+        "chance": 0.1
+      },
+      "env_probe": {
+        "acc_mean": 0.186,
+        "acc_std": 0.023323807579381208,
+        "f1_mean": 0.1761328429184336,
+        "f1_std": 0.020919214946339276,
+        "n_classes": 5,
+        "chance": 0.2
+      },
+      "n_samples": 500,
+      "d_task": 32,
+      "best_val_acc": 0.15
+    },
+    "no_sig": {
+      "task_probe": {
+        "acc_mean": 0.756,
+        "acc_std": 0.03200000000000003,
+        "f1_mean": 0.7535095571663346,
+        "f1_std": 0.029754701777708736,
+        "n_classes": 10,
+        "chance": 0.1
+      },
+      "env_probe": {
+        "acc_mean": 0.152,
+        "acc_std": 0.051146847410177686,
+        "f1_mean": 0.14778535704276802,
+        "f1_std": 0.04828644971866344,
+        "n_classes": 5,
+        "chance": 0.2
+      },
+      "n_samples": 500,
+      "d_task": 32,
+      "best_val_acc": 0.21
+    },
+    "no_env": {
+      "task_probe": {
+        "acc_mean": 0.362,
+        "acc_std": 0.035440090293338694,
+        "f1_mean": 0.3304781864161546,
+        "f1_std": 0.03418882349117421,
+        "n_classes": 10,
+        "chance": 0.1
+      },
+      "env_probe": {
+        "acc_mean": 0.186,
+        "acc_std": 0.042708313008125234,
+        "f1_mean": 0.17988077574291944,
+        "f1_std": 0.04214560987152187,
+        "n_classes": 5,
+        "chance": 0.2
+      },
+      "n_samples": 500,
+      "d_task": 32,
+      "best_val_acc": 0.2
+    },
+    "full": {
+      "task_probe": {
+        "acc_mean": 0.75,
+        "acc_std": 0.03162277660168382,
+        "f1_mean": 0.74920594903668,
+        "f1_std": 0.031106145003813864,
+        "n_classes": 10,
+        "chance": 0.1
+      },
+      "env_probe": {
+        "acc_mean": 0.18600000000000003,
+        "acc_std": 0.028705400188814654,
+        "f1_mean": 0.18657576788026575,
+        "f1_std": 0.02974102201248565,
+        "n_classes": 5,
+        "chance": 0.2
+      },
+      "n_samples": 500,
+      "d_task": 32,
+      "best_val_acc": 0.26
+    }
+  },
+  "cross_task": {
+    "train_tasks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "heldout_tasks": [
+      7,
+      8,
+      9
+    ],
+    "train_probe": {
+      "acc_mean": 0.14285714285714285,
+      "acc_std": 0.0,
+      "f1_mean": 0.03571428571428571,
+      "n_classes": 7,
+      "chance": 0.14285714285714285
+    },
+    "heldout_probe": {
+      "acc_mean": 0.3333333333333333,
+      "acc_std": 0.0,
+      "f1_mean": 0.16666666666666666,
+      "n_classes": 3,
+      "chance": 0.3333333333333333
+    },
+    "n_train_demos": 350,
+    "n_heldout_demos": 150
+  }
+}

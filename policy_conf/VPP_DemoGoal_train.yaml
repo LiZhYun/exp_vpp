@@ -1,0 +1,70 @@
+defaults:
+  - datamodule: calvin
+
+root_data_dir: /localssd/hyc_data/calvin/task_ABC_D
+lang_folder: lang_clip_resnet50
+
+# Demo goal data paths
+wan_feature_dir: ./data/wan_features/  # cached Wan features from step0
+demo_index_path: ./data/demo_index.json  # task→demo mapping
+emb_clip_path: ./data/emb_clips.pt  # CLIP end-effector embeddings
+
+log_dir: ./logs/demo_goal_dino
+seed: 242
+device: 'cuda'
+batch_size: 32  # can use larger batch — no SVD loaded (~3GB total)
+devices: 1
+goal_window_size: 1
+multistep: 10
+max_epochs: 50
+log_every: 50
+num_workers: 8
+benchmark_name: calvin_demo_goal
+use_ckpt_path: false
+act_seq_len: 10
+obs_seq_len: 1
+
+model:
+  _target_: policy_models.VPP_policy_demo_goal.VPP_Policy_DemoGoal
+  _recursive_: false
+  # Policy
+  action_dim: 7
+  action_seq_len: ${act_seq_len}
+  obs_seq_len: ${obs_seq_len}
+  latent_dim: 384
+  multistep: ${multistep}
+  # Diffusion
+  sampler_type: 'ddim'
+  num_sampling_steps: 10
+  sigma_data: 0.5
+  sigma_min: 0.001
+  sigma_max: 80
+  noise_scheduler: 'exponential'
+  sigma_sample_density_type: 'loglogistic'
+  # Task encoder
+  wan_feature_dim: 1536
+  task_encoder_depth: 4
+  task_encoder_latents: 32
+  # Disentanglement
+  lambda_dis: 1.0
+  lambda_task: 0.5
+  lambda_emb: 0.5
+  club_lr: 1e-4
+  # Observation
+  goal_mode: 'demo'
+  dino_model_name: 'dinov2_vits14'
+  n_obs_tokens: 128
+  # Optimizer
+  use_lr_scheduler: true
+  seed: ${seed}
+  optimizer:
+    transformer_weight_decay: 0.05
+    learning_rate: 1e-4
+    betas: [0.9, 0.9]
+  lr_scheduler:
+    T_max: 50000
+    eta_min: 1e-6
+
+hydra:
+  run:
+    dir: ${log_dir}/runs/${now:%Y-%m-%d}/${now:%H-%M-%S}

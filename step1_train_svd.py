@@ -1,3 +1,15 @@
+# ================================================================================
+# step1_train_svd.py - VPP Video Model Training Script
+# ================================================================================
+# This script fine-tunes a Stable Video Diffusion (SVD) model for robot manipulation tasks.
+# Key modifications to the base SVD:
+# 1. Adds text conditioning via CLIP embeddings 
+# 2. Uses EDM (Elucidated Diffusion Models) parameterization
+# 3. Supports multi-camera video inputs
+# 4. Implements classifier-free guidance for text conditioning
+# 5. Uses accelerate for distributed training
+# ================================================================================
+
 import argparse
 import datetime
 import logging
@@ -47,7 +59,12 @@ already_printed_trainables = False
 
 logger = get_logger(__name__, log_level="INFO")
 
+# ================================================================================
+# Utility Functions for Training Setup
+# ================================================================================
+
 def create_logging(logging, logger, accelerator):
+    """Initialize logging configuration for distributed training."""
     logging.basicConfig(
         format="%(asctime)s - %(levelname)s - %(name)s - %(message)s",
         datefmt="%m/%d/%Y %H:%M:%S",
@@ -56,6 +73,7 @@ def create_logging(logging, logger, accelerator):
     logger.info(accelerator.state, main_process_only=False)
 
 def accelerate_set_verbose(accelerator):
+    """Set appropriate logging levels for different processes in distributed training."""
     if accelerator.is_local_main_process:
         transformers.utils.logging.set_verbosity_warning()
         diffusers.utils.logging.set_verbosity_info()
@@ -64,6 +82,7 @@ def accelerate_set_verbose(accelerator):
         diffusers.utils.logging.set_verbosity_error()
 
 def create_output_folders(output_dir, config):
+    """Create output directories and save configuration."""
     now = datetime.datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
     out_dir = os.path.join(output_dir, f"train_{now}")
     
@@ -74,6 +93,16 @@ def create_output_folders(output_dir, config):
     return out_dir
 
 def load_primary_models(pretrained_model_path, eval=False):
+    """
+    Load the primary components of the Stable Video Diffusion pipeline.
+    
+    Args:
+        pretrained_model_path (str): Path to pretrained SVD model
+        eval (bool): Whether to load in evaluation mode (fp16)
+        
+    Returns:
+        tuple: (pipeline, vae, unet) - Main components needed for training
+    """
     if eval:
         pipeline = StableVideoDiffusionPipeline.from_pretrained(pretrained_model_path, torch_dtype=torch.float16, variant='fp16')
     else:
@@ -81,18 +110,34 @@ def load_primary_models(pretrained_model_path, eval=False):
     return pipeline, pipeline.vae, pipeline.unet
 
 def convert_svd(pretrained_model_path, out_path):
+    """Convert standard SVD to masked version (if needed for specific tasks)."""
+    # Load the original pretrained SVD pipeline to access the original 3-channel (RGB) weights
     pipeline = StableVideoDiffusionPipeline.from_pretrained(pretrained_model_path)
 
+    # Load a modified U-Net from "unet_mask" subfolder that has 4-channel input (RGB + mask)
+    # ignore_mismatched_sizes=True allows loading despite input channel mismatch
     unet = UNetSpatioTemporalConditionModel.from_pretrained(
         pretrained_model_path, subfolder="unet_mask", low_cpu_mem_usage=False, ignore_mismatched_sizes=True)
+    
+    # Copy the bias from original model to preserve learned offset values
     unet.conv_in.bias.data = copy.deepcopy(pipeline.unet.conv_in.bias)
+    
+    # Initialize all input weights to zero first (clean slate for the 4-channel version)
     torch.nn.init.zeros_(unet.conv_in.weight)
+    
+    # Copy the original RGB weights to channels 1,2,3 (skip channel 0 which will be the mask)
+    # This preserves all learned RGB features while leaving mask channel (0) as zeros
     unet.conv_in.weight.data[:,1:]= copy.deepcopy(pipeline.unet.conv_in.weight)
+    
+    # Create a new pipeline using the modified 4-channel U-Net
     new_pipeline = StableVideoDiffusionPipeline.from_pretrained(
         pretrained_model_path, unet=unet)
+    
+    # Save the modified pipeline so we can use it for mask-conditioned video generation
     new_pipeline.save_pretrained(out_path)
 
 def unet_and_text_g_c(unet, text_encoder, unet_enable, text_enable):
+    """Enable/disable gradient checkpointing for memory efficiency."""
     if unet_enable:
         unet.enable_gradient_checkpointing()
     else:
@@ -103,16 +148,20 @@ def unet_and_text_g_c(unet, text_encoder, unet_enable, text_enable):
         text_encoder.gradient_checkpointing_disable()
 
 def freeze_models(models_to_freeze):
+    """Freeze model parameters to prevent training."""
     for model in models_to_freeze:
         if model is not None: model.requires_grad_(False) 
             
 def is_attn(name):
+   """Check if a module name corresponds to an attention layer."""
    return ('attn1' or 'attn2' == name.split('.')[-1])
 
 def set_processors(attentions):
+    """Set attention processors for memory efficiency."""
     for attn in attentions: attn.set_processor(AttnProcessor2_0()) 
 
 def set_torch_2_attn(unet):
+    """Enable PyTorch 2.0 scaled dot product attention for better performance."""
     optim_count = 0
     
     for name, module in unet.named_modules():
@@ -126,6 +175,7 @@ def set_torch_2_attn(unet):
         print(f"{optim_count} Attention layers using Scaled Dot Product Attention.")
 
 def handle_memory_attention(enable_xformers_memory_efficient_attention, enable_torch_2_attn, unet): 
+    """Configure memory-efficient attention mechanisms."""
     try:
         is_torch_2 = hasattr(F, 'scaled_dot_product_attention')
         enable_torch_2 = is_torch_2 and enable_torch_2_attn
@@ -143,7 +193,12 @@ def handle_memory_attention(enable_xformers_memory_efficient_attention, enable_t
     except:
         print("Could not enable memory efficient attention for xformers or Torch 2.0.")
 
+# ================================================================================
+# Optimizer and Training Configuration Functions
+# ================================================================================
+
 def param_optim(model, condition, extra_params=None, is_lora=False, negation=None):
+    """Create parameter optimization configuration."""
     extra_params = extra_params if len(extra_params.keys()) > 0 else None
     return {
         "model": model, 
@@ -155,6 +210,7 @@ def param_optim(model, condition, extra_params=None, is_lora=False, negation=Non
     
 
 def negate_params(name, negation):
+    """Check if parameter should be excluded from optimization (for LoRA training)."""
     # We have to do this if we are co-training with LoRA.
     # This ensures that parameter groups aren't duplicated.
     if negation is None: return False
@@ -165,6 +221,7 @@ def negate_params(name, negation):
 
 
 def create_optim_params(name='param', params=None, lr=5e-6, extra_params=None):
+    """Create optimizer parameter group configuration."""
     params = {
         "name": name, 
         "params": params, 
@@ -177,6 +234,7 @@ def create_optim_params(name='param', params=None, lr=5e-6, extra_params=None):
     return params
 
 def create_optimizer_params(model_list, lr):
+    """Create optimizer parameter groups from model list."""
     import itertools
     optimizer_params = []
 
@@ -190,6 +248,7 @@ def create_optimizer_params(model_list, lr):
     return optimizer_params
 
 def get_optimizer(use_8bit_adam):
+    """Get optimizer class (8-bit Adam for memory efficiency or standard AdamW)."""
     if use_8bit_adam:
         try:
             import bitsandbytes as bnb
@@ -203,6 +262,7 @@ def get_optimizer(use_8bit_adam):
         return torch.optim.AdamW
 
 def is_mixed_precision(accelerator):
+    """Determine weight dtype based on mixed precision setting."""
     weight_dtype = torch.float32
 
     if accelerator.mixed_precision == "fp16":
@@ -214,10 +274,23 @@ def is_mixed_precision(accelerator):
     return weight_dtype
 
 def cast_to_gpu_and_type(model_list, device, weight_dtype):
+    """Move models to GPU and cast to appropriate dtype."""
     for model in model_list:
         if model is not None: model.to(device, dtype=weight_dtype)
 
 def handle_trainable_modules(model, trainable_modules=None, is_enabled=True, negation=None):
+    """
+    Configure which modules of the model should be trainable.
+    
+    This is crucial for fine-tuning - we typically only train certain parts of the U-Net
+    while keeping pretrained weights frozen for others.
+    
+    Args:
+        model: The model to configure
+        trainable_modules: List of module names to make trainable (e.g., ["attn1", "attn2"])
+        is_enabled: Whether to enable or disable training
+        negation: Modules to exclude
+    """
     global already_printed_trainables
 
     # This can most definitely be refactored :-)
@@ -240,6 +313,7 @@ def handle_trainable_modules(model, trainable_modules=None, is_enabled=True, neg
         print(f"{unfrozen_params} params have been unfrozen for training.")
 
 def sample_noise(latents, noise_strength, use_offset_noise=False):
+    """Sample noise for diffusion training, optionally with offset noise."""
     b ,c, f, *_ = latents.shape
     noise_latents = torch.randn_like(latents, device=latents.device)
     offset_noise = None
@@ -282,6 +356,7 @@ def enforce_zero_terminal_snr(betas):
     return betas
 
 def should_sample(global_step, validation_steps, validation_data):
+    """Determine if we should run validation sampling at this step."""
     return (global_step % validation_steps == 0 or global_step == 5)  \
     and validation_data.sample_preview
 
@@ -296,6 +371,12 @@ def save_pipe(
         is_checkpoint=False,
         save_pretrained_model=True
     ):
+    """
+    Save the trained model as a complete pipeline.
+    
+    This creates a new StableVideoDiffusionPipeline with the fine-tuned U-Net
+    while keeping other components (VAE, etc.) unchanged.
+    """
 
     if is_checkpoint:
         save_path = os.path.join(output_dir, f"checkpoint-{global_step}")
@@ -319,12 +400,14 @@ def save_pipe(
 
 
 def replace_prompt(prompt, token, wlist):
+    """Replace specific words in prompts with tokens."""
     for w in wlist:
         if w in prompt: return prompt.replace(w, token)
     return prompt 
 
 
 def prompt_image(image, processor, encoder):
+    """Process image through CLIP encoder for conditioning."""
     if type(image) == str:
         image = Image.open(image)
     image = processor(images=image, return_tensors="pt")['pixel_values']
@@ -336,9 +419,14 @@ def prompt_image(image, processor, encoder):
 
 def get_1d_sincos_pos_embed_from_grid(embed_dim, pos):
     """
-    embed_dim: output dimension for each position
-    pos: a list of positions to be encoded: size (M,)
-    out: (M, D)
+    Generate 1D sinusoidal positional embeddings.
+    
+    Args:
+        embed_dim: output dimension for each position
+        pos: a list of positions to be encoded: size (M,)
+    
+    Returns:
+        out: (M, D) positional embeddings
     """
     assert embed_dim % 2 == 0
     omega = np.arange(embed_dim // 2, dtype=np.float64)
@@ -355,12 +443,38 @@ def get_1d_sincos_pos_embed_from_grid(embed_dim, pos):
     return emb
 
 def encode_text(texts, tokenizer, text_encoder, img_cond=None, img_cond_mask=None, img_encoder=None, position_encode=True, use_clip=False, args=None):
+    """
+    Encode text instructions into embeddings for conditioning the video model.
+    
+    This function handles:
+    1. Tokenization and encoding of text instructions
+    2. Optional positional encoding for better temporal understanding
+    3. Optional image conditioning (multi-modal conditioning)
+    4. Proper formatting for the diffusion model's cross-attention layers
+    
+    Args:
+        texts: List of text instructions
+        tokenizer: Text tokenizer
+        text_encoder: Text encoder model (CLIP)
+        img_cond: Optional image conditioning
+        img_cond_mask: Mask for image conditioning
+        img_encoder: Image encoder for conditioning
+        position_encode: Whether to add positional encoding
+        use_clip: Whether using CLIP encoder
+        args: Additional arguments
+        
+    Returns:
+        encoder_hidden_states: Text embeddings for cross-attention [batch, seq_len, embed_dim]
+    """
     max_length = args.clip_token_length
     with torch.no_grad():
         if use_clip:
+            # Tokenize and encode text with CLIP
             inputs = tokenizer(texts, padding='max_length', return_tensors="pt",truncation=True, max_length=max_length).to(text_encoder.device)
             outputs = text_encoder(**inputs)
-            encoder_hidden_states = outputs.last_hidden_state # (batch, 30, 512)
+            encoder_hidden_states = outputs.last_hidden_state # (batch, seq_len, 512)
+            
+            # Add positional encoding to help with temporal understanding
             if position_encode:
                 embed_dim, pos_num = encoder_hidden_states.shape[-1], encoder_hidden_states.shape[1]
                 pos = np.arange(pos_num,dtype=np.float64)
@@ -374,6 +488,7 @@ def encode_text(texts, tokenizer, text_encoder, img_cond=None, img_cond_mask=Non
                 encoder_hidden_states += position_encode
             assert encoder_hidden_states.shape[-1] == 512
 
+            # Optional image conditioning (for multi-modal tasks)
             if img_encoder is not None:
                 assert img_cond is not None
                 assert img_cond_mask is not None
@@ -389,71 +504,131 @@ def encode_text(texts, tokenizer, text_encoder, img_cond=None, img_cond_mask=Non
                 encoder_hidden_states = torch.cat([encoder_hidden_states, img_hidden_states], dim=-1)
                 assert encoder_hidden_states.shape[-1] == 1024
             else:
+                # Duplicate text embeddings to match expected dimension
                 encoder_hidden_states = torch.cat([encoder_hidden_states, encoder_hidden_states], dim=-1)
         
         else:
+            # Use non-CLIP encoder
             inputs = tokenizer(texts, padding='max_length', return_tensors="pt",truncation=True, max_length=32).to(text_encoder.device)
             outputs = text_encoder(**inputs)
-            encoder_hidden_states = outputs.last_hidden_state # (batch, 30, 512)
+            encoder_hidden_states = outputs.last_hidden_state # (batch, seq_len, 1024)
             assert encoder_hidden_states.shape[1:] == (32,1024)
 
     return encoder_hidden_states
 
 def finetune_unet(batch, accelerator, pipeline, unet, tokenizer, text_encoder, image_encoder,args,P_mean=0.7, P_std=1.6):
+    """
+    Core function for fine-tuning the video U-Net with text conditioning.
+    
+    This implements the EDM (Elucidated Diffusion Models) training formulation
+    which provides better training stability and sample quality compared to 
+    standard DDPM formulation.
+    
+    The training process:
+    1. Encode videos to latent space using VAE
+    2. Create conditioning information (first frame + text)
+    3. Sample noise levels using log-normal distribution
+    4. Add noise to latents (forward diffusion)
+    5. Predict the clean video using U-Net
+    6. Compute reconstruction loss with proper weighting
+    
+    Args:
+        batch: Training batch containing videos, text, and optional image conditions
+        accelerator: Accelerate object for distributed training
+        pipeline: SVD pipeline containing VAE and other components
+        unet: The U-Net model being trained
+        tokenizer: Text tokenizer
+        text_encoder: Text encoder (CLIP)
+        image_encoder: Optional image encoder
+        args: Training arguments
+        P_mean, P_std: Parameters for noise level sampling distribution
+        
+    Returns:
+        loss: Training loss for this batch
+    """
+    # Keep VAE and image encoder frozen
     pipeline.vae.eval()
     pipeline.image_encoder.eval()
+    
     device = unet.device
     dtype = pipeline.vae.dtype
     vae = pipeline.vae
-    # Convert videos to latent space
-    pixel_values = batch['video']
-    texts = batch['text']
+    
+    # Extract batch data
+    pixel_values = batch['video']  # [batch, frames, channels, height, width]
+    texts = batch['text']         # List of text instructions
     bsz, num_frames = pixel_values.shape[:2]
 
     # import pdb; pdb.set_trace()
 
+    # ================================================================================
+    # Video Encoding: Convert Videos to Latent Space
+    # ================================================================================
+    # Reshape videos for batch processing through VAE
     frames = rearrange(pixel_values, 'b f c h w-> (b f) c h w').to(dtype)
-    if frames.shape[-3] == 3: # images
+    
+    if frames.shape[-3] == 3: # Raw images (not pre-encoded latents)
+        # Encode all frames through VAE
         latents = vae.encode(frames).latent_dist.mode() * vae.config.scaling_factor    
         latents = rearrange(latents, '(b f) c h w-> b f c h w', b=bsz)
-        # enocde image latent
+        
+        # Encode first frame as conditioning image with noise augmentation
         image = pixel_values[:,0].to(dtype)
         noise_aug_strength = math.exp(random.normalvariate(mu=-3, sigma=0.5))
         image = image + noise_aug_strength * torch.randn_like(image)
         image_latent = vae.encode(image).latent_dist.mode() * vae.config.scaling_factor
-    else: # latents
+    else: # Pre-encoded latents
         noise_aug_strength = 0.0
         latents = frames
         latents = rearrange(latents, '(b f) c h w-> b f c h w', b=bsz)
         image_latent = latents[:,0].to(dtype)
 
-
+    # Create conditioning latent by repeating first frame
     condition_latent = repeat(image_latent, 'b c h w->b f c h w',f=num_frames)
     
-    # clip text encoder output: encoder_hidden_states
+    # ================================================================================
+    # Text Conditioning: Encode Instructions
+    # ================================================================================
     with torch.no_grad():
+        # Get image conditioning if available
         img_cond = batch['img_cond'] if args.use_img_cond else None
         img_cond_mask = batch['img_cond_mask'] if args.use_img_cond else None
+        
+        # Encode text instructions
         encoder_hidden_states = encode_text(texts, tokenizer, text_encoder, img_cond, img_cond_mask, image_encoder, position_encode=args.position_encode, use_clip='clip' in args.clip_model_path, args=args)
-        # for classifier-free guidance
+        
+        # Implement classifier-free guidance during training
+        # Randomly mask text conditioning to enable CFG at inference
         uncond_hidden_states = torch.zeros_like(encoder_hidden_states)
         text_mask = (torch.rand(encoder_hidden_states.shape[0], device=device)>0.05).unsqueeze(1).unsqueeze(2)
-
         encoder_hidden_states = encoder_hidden_states*text_mask+uncond_hidden_states*(~text_mask)
 
-    # Add noise to the latents according to the noise magnitude at each timestep
-    # (this is the forward diffusion process) #[bsz, f, c, h , w]
+    # ================================================================================
+    # EDM Diffusion Training Formulation
+    # ================================================================================
+    # Sample noise levels from log-normal distribution (EDM approach)
+    # This is more stable than uniform sampling used in DDPM
     rnd_normal = torch.randn([bsz, 1, 1, 1, 1], device=device)
     sigma = (rnd_normal * P_std + P_mean).exp()
-    c_skip = 1 / (sigma**2 + 1)
-    c_out =  -sigma / (sigma**2 + 1) ** 0.5
-    c_in = 1 / (sigma**2 + 1) ** 0.5
-    c_noise = (sigma.log() / 4).reshape([bsz])
-    loss_weight = (sigma ** 2 + 1) / sigma ** 2
+    
+    # EDM weighting and scaling factors
+    c_skip = 1 / (sigma**2 + 1)                    # Skip connection weight
+    c_out =  -sigma / (sigma**2 + 1) ** 0.5       # Output scaling
+    c_in = 1 / (sigma**2 + 1) ** 0.5              # Input scaling  
+    c_noise = (sigma.log() / 4).reshape([bsz])     # Noise conditioning
+    loss_weight = (sigma ** 2 + 1) / sigma ** 2    # Loss weighting
 
+    # Add noise to latents (forward diffusion process)
     noisy_latents = latents + torch.randn_like(latents) * sigma
+    
+    # Concatenate noisy latents with conditioning latent
+    # This gives the U-Net both the noisy video and the conditioning frame
     input_latents = torch.cat([c_in * noisy_latents, condition_latent/vae.config.scaling_factor], dim=2)
 
+    # ================================================================================
+    # Prepare Additional Conditioning
+    # ================================================================================
+    # Motion and FPS conditioning (original SVD conditioning)
     motion_bucket_id = args.motion_bucket_id
     fps = args.fps
     added_time_ids = pipeline._get_add_time_ids(fps, motion_bucket_id, 
@@ -462,9 +637,18 @@ def finetune_unet(batch, accelerator, pipeline, unet, tokenizer, text_encoder, i
 
     loss = 0
 
+    # ================================================================================
+    # Forward Pass and Loss Computation
+    # ================================================================================
     accelerator.wait_for_everyone()
+    
+    # Run U-Net forward pass with all conditioning
     model_pred = unet(input_latents, c_noise, encoder_hidden_states=encoder_hidden_states, added_time_ids=added_time_ids).sample
+    
+    # Compute predicted clean video using EDM parameterization
     predict_x0 = c_out * model_pred + c_skip * noisy_latents 
+    
+    # Compute weighted reconstruction loss
     loss += ((predict_x0 - latents)**2 * loss_weight).mean()
 
     return loss

@@ -1,0 +1,68 @@
+{"from":"paper:ask_to_clarify2025","to":"paper:yin2025_codediffuser","type":"extends","note":"both use VLM + diffusion policy for ambiguity; Ask-to-Clarify adds interactive loop"}
+{"from":"paper:ask_to_clarify2025","to":"paper:park2023_clara","type":"extends","note":"extends CLARA's ambiguity classification to multi-turn dialogue in a VLA context"}
+{"from":"paper:chisari2025_ambresvlm","to":"paper:park2023_clara","type":"extends","note":"extends CLARA from plan-level classification to scene-grounded VLM classification on real robots"}
+{"from":"paper:liang2024_introplan","to":"paper:ren2023_knowno","type":"extends","note":"IntroPlan extends KnowNo's uncertainty alignment via retrieval-augmented introspective reasoning"}
+{"from":"paper:ask_before_you_act2025","to":"paper:ren2023_knowno","type":"extends","note":"extends conformal asking to token-level VLA uncertainty with teleop intervention"}
+{"from":"paper:he2025_ucff","to":"paper:ask_before_you_act2025","type":"extends","note":"UCFF uses diffusion variance instead of token entropy; similar HIL teleop pattern"}
+{"from":"paper:wang2025_thisandthat","to":"paper:yin2025_codediffuser","type":"contradicts","note":"This&That uses explicit user gesture; CodeDiffuser resolves unilaterally via VLM"}
+{"from":"paper:vca2026","to":"paper:wang2025_thisandthat","type":"extends","note":"VCA extends click-based disambiguation with SAM2 segmentation and closed-loop transformer policy"}
+{"from":"paper:rovi2025","to":"paper:wang2025_thisandthat","type":"extends","note":"RoVI extends point-based disambiguation to richer symbolic sketches"}
+{"from":"paper:interleave_vla2025","to":"paper:rovi2025","type":"extends","note":"Interleave-VLA generalizes sketch input to any interleaved image-text instruction"}
+{"from":"paper:miel_take_that_for_me","to":"paper:pramanick2022_doro","type":"extends","note":"MIEL extends referential disambiguation with multi-signal fusion and GPT-4o questioning"}
+{"from":"paper:graphcot_vla2025","to":"paper:yin2025_codediffuser","type":"extends","note":"both resolve ambiguity via internal reasoning, not user interaction"}
+{"from":"paper:ask_to_clarify2025","to":"gap:G6","type":"addresses_gap","note":"closest to the gap but text-only"}
+{"from":"paper:park2023_clara","to":"gap:G9","type":"addresses_gap","note":"binary-type classifier, precursor to typed slot classifier"}
+{"from":"paper:chisari2025_ambresvlm","to":"gap:G9","type":"addresses_gap","note":"binary ambiguity classification on real robots"}
+{"from":"paper:he2025_ucff","to":"gap:G6","type":"addresses_gap","note":"provides the uncertainty-gate mechanism without modality routing"}
+{"from":"paper:ren2023_knowno","to":"gap:G6","type":"addresses_gap","note":"conformal ask-for-help at the plan level, text-only"}
+{"from":"paper:wang2025_thisandthat","to":"gap:G10","type":"addresses_gap","note":"deictic + video-gen benchmark for ambiguous tasks"}
+{"from":"paper:yin2025_codediffuser","to":"gap:G10","type":"addresses_gap","note":"combinatorial ambiguity benchmark"}
+{"from":"paper:pramanick2022_doro","to":"gap:G9","type":"addresses_gap","note":"multi-view referential disambiguation, text-only question generation"}
+{"from":"paper:miel_take_that_for_me","to":"gap:G6","type":"addresses_gap","note":"active multimodal clarification but pipeline-level not policy-level"}
+{"from":"idea:slotask","to":"paper:ask_to_clarify2025","type":"inspired_by","note":"closest architectural scaffold; SlotAsk's contribution is adding multimodal routing"}
+{"from":"idea:slotask","to":"paper:park2023_clara","type":"inspired_by","note":"slot classifier directly generalizes CLARA's command-type classifier"}
+{"from":"idea:slotask","to":"paper:chisari2025_ambresvlm","type":"inspired_by","note":"scene-grounded VLM ambiguity detection front-end"}
+{"from":"idea:slotask","to":"paper:he2025_ucff","type":"inspired_by","note":"diffusion denoising variance as the ask gate"}
+{"from":"idea:slotask","to":"paper:ask_before_you_act2025","type":"inspired_by","note":"uncertainty-triggered asking in VLA backbone"}
+{"from":"idea:slotask","to":"paper:wang2025_thisandthat","type":"inspired_by","note":"2D pointing as the click modality; referent framing"}
+{"from":"idea:slotask","to":"paper:vca2026","type":"inspired_by","note":"click-only manipulation as always-click baseline"}
+{"from":"idea:slotask","to":"paper:ren2023_knowno","type":"inspired_by","note":"conformal prediction as alternative ask-gate"}
+{"from":"idea:slotask","to":"paper:liang2024_introplan","type":"inspired_by","note":"uncertainty-to-ambiguity alignment framing"}
+{"from":"idea:slotask","to":"gap:G6","type":"addresses_gap","note":"primary contribution: modality routing on VLA backbone"}
+{"from":"idea:slotask","to":"gap:G7","type":"addresses_gap","note":"slot-to-modality affordance table"}
+{"from":"idea:slotask","to":"gap:G8","type":"addresses_gap","note":"wall-clock-second cost-calibrated Pareto curves"}
+{"from":"idea:slotask","to":"gap:G9","type":"addresses_gap","note":"typed slot classifier"}
+{"from":"idea:slotask","to":"claim:slotask_pareto","type":"tested_by","note":"primary claim of the paper"}
+{"from":"idea:slotask","to":"claim:slotask_action_video","type":"tested_by","note":"conditional claim — drops video if pilot fails"}
+{"from":"idea:slotask","to":"claim:slotask_learned_routes","type":"tested_by","note":"learned classifier must match oracle"}
+{"from":"idea:slotask","to":"claim:slotask_variance_gate","type":"tested_by","note":"variance gate reliability claim"}
+{"from":"idea:factorask","to":"paper:he2025_ucff","type":"inspired_by","note":"factored variance-based uncertainty"}
+{"from":"idea:factorask","to":"paper:ren2023_knowno","type":"inspired_by","note":"conformal calibration analog"}
+{"from":"idea:factorask","to":"gap:G6","type":"addresses_gap","note":"backup modality-routing approach"}
+{"from":"idea:factorask","to":"gap:G7","type":"addresses_gap","note":"continuous entropy version of slot-modality mapping"}
+{"from":"idea:infogain_router","to":"paper:ren2023_knowno","type":"inspired_by","note":"information-theoretic asking"}
+{"from":"idea:infogain_router","to":"gap:G6","type":"addresses_gap","note":"EIG-based routing alternative"}
+{"from":"idea:infogain_router","to":"gap:G8","type":"addresses_gap","note":"cost-calibrated selection"}
+{"from":"idea:referent_not_demo","to":"paper:wang2025_thisandthat","type":"inspired_by","note":"extends This&That's deictic frame to video clips"}
+{"from":"idea:referent_not_demo","to":"paper:yin2025_codediffuser","type":"inspired_by","note":"ambiguity-controlled benchmark design"}
+{"from":"idea:referent_not_demo","to":"gap:G10","type":"addresses_gap","note":"LIBERO-Aliased continuous-ambiguity benchmark"}
+{"from":"idea:referent_not_demo","to":"gap:G11","type":"addresses_gap","note":"three falsifiable signatures of referent vs demonstration"}
+{"from":"paper:lewm2026","to":"paper:he2025_ucff","type":"extends","note":"both for stable training of world models without pretrained encoders; LeWM uses SIGReg, UCFF uses diffusion variance"}
+{"from":"paper:lpwm2026","to":"paper:wang2025_thisandthat","type":"extends","note":"both extend object-centric / particle representations to action+language conditioning for robot policy"}
+{"from":"paper:lpwm2026","to":"paper:lewm2026","type":"contradicts","note":"LPWM uses VAE+reconstruction; LeWM is JEPA reconstruction-free; opposite design philosophies for world modeling"}
+{"from":"paper:lewm2026","to":"gap:G6","type":"addresses_gap","note":"end-to-end pixel JEPA gives a clean architectural template for our identifiability encoder; SIGReg as anti-collapse addresses Gamella 2025 failure mode"}
+{"from":"paper:lpwm2026","to":"gap:G10","type":"addresses_gap","note":"object-centric world model on real-world multi-object data; relevant to continuous-ambiguity benchmark design"}
+{"from":"idea:slotask","to":"paper:lewm2026","type":"inspired_by","note":"LeWM SIGReg anti-collapse + minimal-hyperparameter ethos as architectural template"}
+{"from":"exp:E1_step6_synthetic","to":"claim:C5_linear_L1_lower_bound","type":"supports","added":"2026-04-14"}
+{"from":"exp:E1_step6_synthetic","to":"claim:C6_universal_constant","type":"supports","added":"2026-04-14"}
+{"from":"exp:E2_libero_phase_a_n500","to":"claim:C7_sigreg_harmful_aux","type":"supports","added":"2026-04-14"}
+{"from":"exp:E3_libero_cross_task_diagnostic","to":"claim:C7_sigreg_harmful_aux","type":"supports","added":"2026-04-14"}
+{"from":"claim:C5_linear_L1_lower_bound","to":"gap:G12","type":"addresses_gap","added":"2026-04-14"}
+{"from":"claim:C5_linear_L1_lower_bound","to":"gap:G13","type":"addresses_gap","added":"2026-04-14"}
+{"from":"paper:lewm2026","to":"claim:C7_sigreg_harmful_aux","type":"contradicts","added":"2026-04-14","note":"LeWM introduces SIGReg as critical anti-collapse in pixel JEPA; our context (Wan features + task CE) shows it is net-harmful. Context-dependent."}
+{"from":"paper:kim2026_cosmos_policy","to":"paper:liang2025_video_policy","type":"extends","added":"2026-04-14","note":"Both use frozen video generative models as policy backbones; Cosmos trains latent-frame injection, Liang trains only action decoder"}
+{"from":"paper:zheng2025_flare","to":"paper:song2025_spatial_forcing","type":"extends","added":"2026-04-14","note":"Both use auxiliary representation-alignment losses on VLA intermediate features"}
+{"from":"paper:kim2026_cosmos_policy","to":"claim:C5_linear_L1_lower_bound","type":"addresses_gap","added":"2026-04-14","note":"Candidate VLA baseline to test the linear-L1 bound on"}
+{"from":"paper:zheng2025_flare","to":"gap:G13","type":"addresses_gap","added":"2026-04-14","note":"Action-free video supplementation is exactly the cross-embodiment pairing scenario"}
+{"from":"paper:song2025_spatial_forcing","to":"claim:C7_sigreg_harmful_aux","type":"related","added":"2026-04-14","note":"Spatial-Forcing's cosine alignment loss is structurally similar to SIGReg; worth testing if it hits the same harmful regime"}
+{"from":"paper:liang2025_video_policy","to":"exp:E2_libero_phase_a_n500","type":"related","added":"2026-04-14","note":"Our freeze-Wan + linear-probe pipeline is the SVD-decoder version of this setup"}
